@@ -1,5 +1,6 @@
 // كود شيت فلتر عملاء الفحص — يُلصق في Extensions > Apps Script داخل الشيت
-const TOKEN = 'tabukpark';
+// كلمة السر مش مكتوبة هنا: Project Settings ← Script Properties ← أضف TOKEN
+const TOKEN = PropertiesService.getScriptProperties().getProperty('TOKEN');
 const C_SHEET = 'العملاء', B_SHEET = 'المواعيد', S_SHEET = 'الملخص';
 const C_HEAD = ['التاريخ','الوقت','العمر','سبب الزيارة','الأعراض','النسبة','الاحتمالية','المشكلة المتوقعة','التأمين','الاهتمام بالشراء','حجز موعد'];
 const B_HEAD = ['المعرف','التاريخ','وقت الحجز','الاسم','الجوال','الموعد','الحالة','النسبة','الاحتمالية','آخر تحديث'];
@@ -45,7 +46,7 @@ function doPost(e){
   const lock = LockService.getScriptLock(); lock.waitLock(10000);
   try {
     const d = JSON.parse(e.postData.contents);
-    if (d.token !== TOKEN) return out({ok:false, error:'bad token'});
+    if (!TOKEN || d.token !== TOKEN) return out({ok:false, error:'bad token'});
     setup();
     const t = v => "'" + (v === undefined || v === null ? '' : String(v));
     if (d.action === 'log'){

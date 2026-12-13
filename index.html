@@ -707,7 +707,6 @@ function renderDefer(p){
 
 /* ====== الربط مع جوجل شيت ====== */
 const API = 'https://script.google.com/macros/s/AKfycbzhRLbH30ITICyDZBFk5ZuG4jQf81TaPRHE2fJnjAiF37Ioxc05d7BRovOR23gQpAVEdQ/exec';            // رابط Apps Script بعد النشر
-const TOKEN = 'tabukpark';
 const GRACE = 15;          // دقائق السماح
 /* مواعيد الفرع: يوميًا 9:30 ص – 11:30 م، والجمعة من 3:30 م. آخر فحص 11 م، وآخر نص ساعة للشراء المؤكد فقط.
    الدكتورة إجازتها الاثنين، وفي الفترة الصباحية الفحص عن بعد */
@@ -743,9 +742,16 @@ function setConn(state){
   c.className = 'conn' + (state === 'on' ? ' on' : state === 'err' ? ' err' : '');
   c.querySelector('span').textContent = state === 'on' ? 'متصل بالشيت' : state === 'err' ? 'غير متصل' : 'محلي';
 }
+let tokAsked = false;
+function askToken(){
+  if (tokAsked) return; tokAsked = true;
+  const v = prompt('اكتب كلمة سر الشيت (مرة واحدة على الجهاز ده)');
+  if (v && v.trim()){ LS.set('tk', v.trim()); location.reload(); }
+}
 async function call(body){
-  const r = await fetch(API, {method:'POST', body: JSON.stringify({token: TOKEN, ...body})});
+  const r = await fetch(API, {method:'POST', body: JSON.stringify({token: LS.get('tk',''), ...body})});
   const j = await r.json();
+  if (j.error === 'bad token') askToken();
   if (!j.ok) throw new Error(j.error === 'unknown action' ? 'كود الشيت قديم، حدّثه وانشره كإصدار جديد' : (j.error || 'خطأ'));
   return j;
 }
