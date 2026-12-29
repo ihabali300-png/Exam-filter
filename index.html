@@ -322,7 +322,7 @@ h1{font-family:var(--display);font-weight:800;font-size:1.6rem;margin:0;line-hei
           <button type="button" class="sndtest" id="sndTest" title="تجربة صوت التنبيه" aria-label="تجربة صوت التنبيه">🔔</button>
           <span class="conn" id="conn"><i></i><span>محلي</span></span>
         </div>
-        <div class="srch"><input id="bkQ" type="text" inputmode="tel" maxlength="10" placeholder="🔍 ابحث برقم الجوال" autocomplete="off" aria-label="ابحث عن موعد برقم الجوال" dir="ltr"></div>
+        <div class="srch"><input id="bkQ" type="text" maxlength="20" placeholder="🔍 ابحث برقم الدور أو الاسم" autocomplete="off" aria-label="ابحث عن موعد برقم الدور أو الاسم"></div>
         <div id="bkList"><p class="empty">لا توجد مواعيد محجوزة الآن</p></div>
         <button type="button" class="opt" id="bkAdd" style="justify-content:center">＋ حجز موعد</button>
       </div>
@@ -367,11 +367,8 @@ h1{font-family:var(--display);font-weight:800;font-size:1.6rem;margin:0;line-hei
 <div class="modal" id="modal" hidden role="dialog" aria-modal="true" aria-labelledby="mTitle">
   <form class="mbox" id="mForm" novalidate>
     <h3 id="mTitle">📅 حجز موعد فحص</h3>
-    <label for="mName">اسم العميل
+    <label for="mName">الاسم الأول فقط
       <input id="mName" type="text" autocomplete="off" placeholder="مثال: عبدالله">
-    </label>
-    <label for="mPhone">رقم الجوال
-      <input id="mPhone" type="text" inputmode="tel" maxlength="10" autocomplete="off" placeholder="05xxxxxxxx" dir="ltr">
     </label>
     <div class="mode" role="group" aria-label="نوع الموعد">
       <button type="button" class="mbtn" id="mHour" aria-pressed="true">⏱ بعد ساعة</button>
@@ -386,7 +383,7 @@ h1{font-family:var(--display);font-weight:800;font-size:1.6rem;margin:0;line-hei
         <input id="mTime" type="time">
       </label>
     </div>
-    <div class="grace">⏳ مدة السماح ١٥ دقيقة بعد الموعد، وبعدها يظهر الحجز «متأخر» فتتصل به أو تلغيه.</div>
+    <div class="grace">⏳ مدة السماح ١٥ دقيقة بعد الموعد، وبعدها يظهر الحجز «متأخر» فتقدر تلغيه.</div>
     <div class="err" id="mErr"></div>
     <div class="row">
       <button type="submit" class="ok" id="mOk">احجز الموعد</button>
@@ -458,7 +455,7 @@ const TIERS = [
   {min:70, name:'احتمالية عالية', c:'--good', a:'<b>ركّز معه:</b> فحص كامل، اعرض الإطار الذي أعجبه، وابدأ بأعلى عرض ثم انزل.'},
   {min:45, name:'احتمالية متوسطة', c:'--mid', a:'<b>اكسبه في الفحص:</b> اشرح له النتيجة ببساطة، وأرِه الفرق بين عدسته وعدسة أفضل، ودعه يجرّب إطارًا بعد الفحص.'},
   {min:25, name:'احتمالية ضعيفة', c:'--low', a:'<b>حسب الزحمة:</b> إن كان الفاحص فاضيًا افحصه بسرعة واعرض أرخص نظارة كاملة مبكرًا، وإن كان مشغولًا احجز له موعدًا.'},
-  {min:0,  name:'احتمالية ضعيفة جدًا', c:'--vlow', a:'<b>لا تفحصه الآن:</b> احجز له موعدًا بعد ساعة وخذ رقمه، ووقت الفاحص للعملاء الجادين.'}
+  {min:0,  name:'احتمالية ضعيفة جدًا', c:'--vlow', a:'<b>لا تفحصه الآن:</b> احجز له موعدًا بعد ساعة وأعطه رقم دور، ووقت الفاحص للعملاء الجادين.'}
 ];
 
 const ans = {};            // single: index, multi: Set
@@ -734,7 +731,12 @@ const LS = {
   set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} }
 };
 let bookings = LS.get('bk', []).filter(b => b.date >= today());
-let queue = LS.get('q', []);
+let queue = LS.get('q', []).filter(q => q.action === 'log');
+/* المواعيد تتحفظ على الجهاز ده فقط: رقم دور واسم أول، من غير جوال */
+function firstName(v){ const w = String(v || '').trim().split(/\s+/); return (w.length > 1 && /^(عبد|أبو|ابو|أم|ام)$/.test(w[0]) ? w.slice(0, 2) : w.slice(0, 1)).join(' '); }
+function nextNo(date){ const seq = LS.get('seq', {}); seq[date] = (seq[date] || 0) + 1; LS.set('seq', seq); return seq[date]; }
+bookings = bookings.map(({phone, ...b}) => ({...b, name: firstName(b.name), n: b.n || nextNo(b.date)}));
+LS.set('bk', bookings); LS.set('q', queue);
 let bookedThis = false;
 
 function setConn(state){
@@ -769,17 +771,6 @@ async function flush(){
     setConn('err');
   }
 }
-async function pull(){
-  if (!API) return;
-  try {
-    const j = await call({action:'bookings', date: today()});
-    const pending = queue.filter(q => q.action === 'book').map(q => q.id);
-    const local = bookings.filter(b => pending.includes(b.id) || b.date > today());
-    bookings = j.rows.concat(local.filter(l => !j.rows.some(r => r.id === l.id)));
-    LS.set('bk', bookings); setConn('on'); renderBookings();
-  } catch(e){ setConn('err'); }
-}
-
 function toast(t){
   const el = document.getElementById('toast'); el.textContent = t; el.hidden = false;
   clearTimeout(toast.t); toast.t = setTimeout(() => el.hidden = true, 3500);
@@ -794,7 +785,6 @@ function openBook(){
   document.getElementById('mOk').textContent = 'احجز الموعد';
   const d = hourSlot();
   document.getElementById('mName').value = '';
-  document.getElementById('mPhone').value = '';
   document.getElementById('mTime').value = hm(d);
   document.getElementById('mDate').value = dstr(d);
   document.getElementById('mDate').min = today();
@@ -829,38 +819,33 @@ document.getElementById('mPick').addEventListener('click', () => setMode('pick')
 document.getElementById('mCancel').addEventListener('click', closeBook);
 modal.addEventListener('click', e => { if (e.target === modal) closeBook(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !modal.hidden) closeBook(); });
-document.getElementById('mPhone').addEventListener('input', e => { e.target.value = toEn(e.target.value).replace(/\D/g, ''); });
 document.getElementById('bkAdd').addEventListener('click', openBook);
 document.getElementById('sndTest').addEventListener('click', () => { beep(); toast('🔔 ده صوت التنبيه لما ييجي موعد عميل'); });
 
 document.getElementById('mForm').addEventListener('submit', e => {
   e.preventDefault();
-  const name = document.getElementById('mName').value.trim();
-  const phone = document.getElementById('mPhone').value.trim();
+  const name = firstName(document.getElementById('mName').value);
   let time = document.getElementById('mTime').value, date = document.getElementById('mDate').value;
   if (mode === 'hour'){ const d = hourSlot(); time = hm(d); date = dstr(d); }
   const err = document.getElementById('mErr');
   if (!name) return err.textContent = 'اكتب اسم العميل';
-  if (!/^05\d{8}$/.test(phone)) return err.textContent = 'رقم الجوال لازم يبدأ بـ 05 ويكون ١٠ أرقام';
   if (!date || !time) return err.textContent = 'اختر التاريخ والوقت';
   { const o = openOf(new Date(date + 'T12:00')); if (toMin(time) < toMin(o) || toMin(time) > toMin(EXAM_END)) return err.textContent = `مواعيد الفحص في هذا اليوم من ${fmt12(o)} إلى ${fmt12(EXAM_END)}`; }
   if (new Date(date + 'T' + time) < new Date(Date.now() - 60000)) return err.textContent = 'الموعد في وقت فات، اختر وقتًا قادمًا';
   const r = Object.keys(ans).length || age !== null ? score() : null;
   if (editingId){
-    const eb = bookings.find(x => x.id === editingId) || searchRes.find(x => x.id === editingId);
-    if (eb){ Object.assign(eb, {name, phone, date, time, status:'قادم'}); if (!bookings.includes(eb) && date >= today()) bookings.push(eb); }
+    const eb = bookings.find(x => x.id === editingId);
+    if (eb){ if (eb.date !== date) eb.n = nextNo(date); Object.assign(eb, {name, date, time, status:'قادم'}); }
     LS.set('bk', bookings);
-    send({action:'edit', id: editingId, name, phone, date, time, status:'قادم'});
     editingId = null; closeBook(); renderBookings();
     return toast(`✏️ تم تعديل موعد ${name}: ${dayLabel(date)} الساعة ${fmt12(time)}`);
   }
-  const b = {id: Date.now().toString(36), date, made: hm(new Date()), name, phone, time, status:'قادم',
+  const b = {id: Date.now().toString(36), date, made: hm(new Date()), n: nextNo(date), name, time, status:'قادم',
              score: r ? r.p : '', tier: r ? TIERS.find(x => r.p >= x.min).name : ''};
   bookings.push(b); LS.set('bk', bookings);
   bookedThis = true; setMain();
-  send({action:'book', ...b});
   closeBook(); renderBookings();
-  toast(`✅ تم حجز موعد ${name} ${dayLabel(date)} الساعة ${fmt12(time)}`);
+  toast(`✅ رقم دور ${name}: ${b.n}، ${dayLabel(date)} الساعة ${fmt12(time)}`);
 });
 
 function fmt12(t){
@@ -877,13 +862,12 @@ function dayLabel(ds){
   const [y, mo, da] = ds.split('-'); return `يوم ${+da}/${+mo}`;
 }
 function openEdit(id){
-  const b = bookings.find(x => x.id === id) || searchRes.find(x => x.id === id); if (!b) return;
+  const b = bookings.find(x => x.id === id); if (!b) return;
   openBook();
   editingId = id;
   document.getElementById('mTitle').textContent = '✏️ تعديل موعد';
   document.getElementById('mOk').textContent = 'احفظ التعديل';
   document.getElementById('mName').value = b.name;
-  document.getElementById('mPhone').value = b.phone;
   document.getElementById('mDate').value = b.date;
   document.getElementById('mDate').min = '';
   document.getElementById('mTime').value = b.time;
@@ -893,70 +877,41 @@ let delArm = null;
 function delBooking(id, btn){
   if (delArm !== id){ delArm = id; btn.textContent = '⚠️ اضغط مرة ثانية للحذف'; setTimeout(() => { if (delArm === id){ delArm = null; renderBookings(); } }, 4000); return; }
   delArm = null;
-  const b = bookings.find(x => x.id === id) || searchRes.find(x => x.id === id);
-  bookings = bookings.filter(x => x.id !== id); searchRes = searchRes.filter(x => x.id !== id);
+  const b = bookings.find(x => x.id === id);
+  bookings = bookings.filter(x => x.id !== id);
   LS.set('bk', bookings);
-  send({action:'delete', id});
   renderBookings();
   toast(`🗑 تم حذف موعد ${b ? b.name : ''}`);
 }
 function setStatus(id, status){
-  const b = bookings.find(x => x.id === id) || searchRes.find(x => x.id === id); if (!b) return;
+  const b = bookings.find(x => x.id === id); if (!b) return;
   b.status = status; LS.set('bk', bookings);
-  send({action:'status', id, status});
   renderBookings();
   toast(status === 'حضر' ? `✅ ${b.name} حضر` : `✖ تم تسجيل ${b.name}: ${status}`);
 }
 
-let searchRes = [], searchQ = '';
+let searchQ = '';
 const qEl = document.getElementById('bkQ');
-qEl.addEventListener('input', () => {
-  qEl.value = toEn(qEl.value).replace(/\D/g, '');
-  searchQ = qEl.value; searchRes = [];
-  renderBookings();
-  clearTimeout(qEl.t);
-  if (API && searchQ.length >= 4) qEl.t = setTimeout(async () => {
-    try {
-      const j = await call({action:'search', q: searchQ});
-      if (qEl.value !== searchQ) return;
-      searchRes = j.rows; setConn('on'); renderBookings();
-    } catch(e){ toast('⚠️ ' + e.message); }
-  }, 500);
-});
+qEl.addEventListener('input', () => { searchQ = toEn(qEl.value).trim(); renderBookings(); });
 const ST_C = {'قادم':'--accent','حضر':'--good','لم يحضر':'--vlow','ملغي':'--muted'};
-const BR = 'أوبتكال كلوب تبوك بارك';
-function waLink(b){
-  const m = minsTo(b), nowDue = b.date === today() && m <= 10;
-  const ph = '966' + String(b.phone).replace(/\D/g, '').replace(/^0/, '');
-  const when = b.date === today() ? `اليوم الساعة ${fmt12(b.time)}` : `${dayLabel(b.date)} الساعة ${fmt12(b.time)}`;
-  const txt = nowDue
-    ? `حيّاك الله ${b.name} 👋\nمعك فريق ${BR} 👓\nحبينا نذكّرك إن موعدك فحص النظر حان الان ⏰ (${fmt12(b.time)})\nننتظرك في الفرع`
-    : `حيّاك الله ${b.name} 👋\nمعك فريق ${BR} 👓\nحبينا نذكّرك إن موعدك فحص النظر ${when} ⏰\nننتظرك في الفرع`;
-  return {href: `https://api.whatsapp.com/send?phone=${ph}&text=${encodeURIComponent(txt)}`, nowDue};
-}
-let waSent = LS.get('waSent', {});
-function markWa(id){ waSent[id] = 1; LS.set('waSent', waSent); setTimeout(renderBookings, 300); }
 function rowHTML(b, st, c, due){
   const live = b.status === 'قادم';
-  const w = live ? waLink(b) : null;
   return `<div class="bkrow${due ? ' due' : ''}">
-      <span class="nm">${String(b.name).replace(/</g,'&lt;')}</span><span class="tm">${b.date !== today() ? dayLabel(b.date) + " " : ""}${fmt12(b.time)}</span>
-      <span class="st" style="background:var(${c})">${st}</span><span class="ph">${b.phone}</span><span class="et2">${typeLabel(examType(b.date, b.time))}</span>
+      <span class="nm">دور ${b.n} · ${String(b.name).replace(/</g,'&lt;')}</span><span class="tm">${b.date !== today() ? dayLabel(b.date) + " " : ""}${fmt12(b.time)}</span>
+      <span class="st" style="background:var(${c})">${st}</span><span class="et2">${typeLabel(examType(b.date, b.time))}</span>
       <div class="acts" style="grid-column:1 / -1">
         ${live ? `<button type="button" onclick="setStatus('${b.id}','حضر')">✅ حضر</button>
         <button type="button" onclick="setStatus('${b.id}','لم يحضر')">✖ لم يحضر</button>
         <button type="button" onclick="setStatus('${b.id}','ملغي')">🚫 إلغاء</button>` : ''}
-        ${w ? `<a class="wa${w.nowDue && !waSent[b.id] ? ' due' : ''}" href="${w.href}" target="_blank" rel="noopener" onclick="markWa('${b.id}')">${waSent[b.id] ? '✔️ اتبعت، ابعت تاني' : w.nowDue ? '📲 ابعتله: حان موعدك' : '📲 تذكير واتساب'}</a>` : ''}
         <button type="button" onclick="openEdit('${b.id}')">✏️ تعديل</button>
         <button type="button" onclick="delBooking('${b.id}', this)">🗑 حذف</button>
       </div></div>`;
 }
 function renderSearch(list){
-  const loc = bookings.filter(b => String(b.phone).includes(searchQ));
-  const all = loc.concat(searchRes.filter(r => !loc.some(l => l.id === r.id)))
+  const all = bookings.filter(b => /^\d+$/.test(searchQ) ? String(b.n) === searchQ : String(b.name).includes(searchQ))
     .sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
-  if (!all.length){ list.innerHTML = `<p class="empty">${API && searchQ.length >= 4 ? 'جاري البحث…' : searchQ.length < 4 ? 'اكتب ٤ أرقام على الأقل' : 'لا يوجد موعد بهذا الرقم'}</p>`; return; }
-  list.innerHTML = all.map(b => rowHTML(b, b.status === 'قادم' && b.date < today() ? 'فات موعده' : b.status, ST_C[b.status] || '--muted', false)).join('');
+  if (!all.length){ list.innerHTML = '<p class="empty">لا يوجد موعد بهذا الرقم أو الاسم</p>'; return; }
+  list.innerHTML = all.map(b => rowHTML(b, b.status, ST_C[b.status] || '--muted', false)).join('');
 }
 let alerted = {}, beeped = {};
 /* صوت التنبيه: تيت تيت تيييت */
@@ -992,8 +947,8 @@ function renderBookings(){
     else if (m > 0){ st = `قريب، بعد ${m} د`; c = '--mid'; due = true; }
     else if (m >= -GRACE){ st = `حان موعده، باقي ${GRACE + m} د سماح`; c = '--mid'; due = true; }
     else { st = 'متأخر، انتهى السماح'; c = '--vlow'; due = true; }
-    if (m <= 0 && m >= -GRACE && !alerted[b.id]){ alerted[b.id] = 1; toast(`🔔 حان موعد ${b.name} الساعة ${fmt12(b.time)}، ابعتله واتساب من زرار 📲`); }
-    if (m <= 0 && m >= -GRACE && !waSent[b.id]){ const k = Math.floor(-m / 2); if (beeped[b.id] === undefined || (k > beeped[b.id] && k <= 4)){ beeped[b.id] = k; beep(); } }
+    if (m <= 0 && m >= -GRACE && !alerted[b.id]){ alerted[b.id] = 1; toast(`🔔 حان موعد ${b.name} الساعة ${fmt12(b.time)}، نادي على دور ${b.n}`); }
+    if (m <= 0 && m >= -GRACE){ const k = Math.floor(-m / 2); if (beeped[b.id] === undefined || (k > beeped[b.id] && k <= 4)){ beeped[b.id] = k; beep(); } }
     return rowHTML(b, st, c, due);
   }).join('');
 }
@@ -1026,8 +981,8 @@ document.getElementById('newBtn').addEventListener('click', () => (unsuitable &&
 document.getElementById('newBtn2').addEventListener('click', reset);
 sync();
 renderBookings();
-setConn(API ? 'err' : 'local');
-if (API){ flush(); pull(); setInterval(pull, 60000); window.addEventListener('online', flush); }
+setConn('local');
+if (API){ flush(); window.addEventListener('online', flush); }
 setInterval(renderBookings, 30000);
 </script>
 </body>
